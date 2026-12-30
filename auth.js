@@ -1,35 +1,53 @@
-// Authentication Module
+// Authentication Module (cookie-backed server session)
 const Auth = {
-  login(username, password) {
-    sessionStorage.setItem('bdu_username', username);
-    return apiCall('login', {
+  _cachedProfile: null,
+
+  async login(username, password) {
+    const res = await fetch('/api/login', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ username, password }),
     });
+    const json = await res.json();
+    if (json && json.success && json.data) {
+      this._cachedProfile = json.data;
+    }
+    return json;
   },
 
   async logout() {
+    this._cachedProfile = null;
     try {
       await fetch('/api/logout', { method: 'POST', credentials: 'include' });
     } catch (_) {}
-    sessionStorage.clear();
     window.location.href = '/';
   },
 
-  isLoggedIn() {
-    return sessionStorage.getItem('bdu_logged_in') === 'true';
-  },
-
-  getUsername() {
-    return sessionStorage.getItem('bdu_username') || '';
+  async fetchProfile(query = '') {
+    const url = query ? `/api/profile?${query}` : '/api/profile';
+    const res = await fetch(url, { cache: 'no-store', credentials: 'include' });
+    if (res.status === 401 || res.status === 403) {
+      this._cachedProfile = null;
+      return null;
+    }
+    const json = await res.json();
+    if (json && json.success && json.data) {
+      this._cachedProfile = json.data;
+      return json.data;
+    }
+    return null;
   },
 
   getStudentData() {
-    const saved = sessionStorage.getItem('bdu_student_data');
-    if (saved) {
-      try { return JSON.parse(saved); } catch(e) { return null; }
-    }
-    return null;
+    return this._cachedProfile;
+  },
+
+  getUsername() {
+    return this._cachedProfile?.biography?.username || this._cachedProfile?.biography?.studentId || '';
+  },
+
+  isLoggedIn() {
+    return Boolean(this._cachedProfile);
   }
 };
-
